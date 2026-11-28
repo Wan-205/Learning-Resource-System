@@ -1,14 +1,63 @@
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+
+const AUTH_URL = "http://localhost:5000/api/auth";
+
+function PasswordToggle({ visible, onClick }) {
+  return (
+    <button
+      type="button"
+      className="btn btn-outline-secondary"
+      onClick={onClick}
+      aria-label={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+      aria-pressed={visible}
+    >
+      {visible ? (
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 3l18 18" />
+          <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+          <path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c5.5 0 9 7 9 7a15.7 15.7 0 0 1-3.1 3.8" />
+          <path d="M6.2 6.2C3.9 7.7 3 12 3 12s3.5 7 9 7a10.5 10.5 0 0 0 4-.8" />
+        </svg>
+      ) : (
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      )}
+    </button>
+  );
+}
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    setMessage("Đăng nhập chưa khả dụng vì hệ thống xác thực chưa được kết nối.");
+    setLoading(true);
+    setMessage("");
+    try {
+      const response = await fetch(`${AUTH_URL}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Đăng nhập thất bại.");
+
+      localStorage.setItem("auth", JSON.stringify(result));
+      window.dispatchEvent(new Event("auth-change"));
+      navigate("/dashboard");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -76,16 +125,22 @@ export default function Login() {
 
               <div className="mb-3">
                 <label htmlFor="login-password" className="form-label fw-semibold">Mật khẩu</label>
-                <input
-                  id="login-password"
-                  className="form-control form-control-lg"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="Nhập mật khẩu"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
+                <div className="input-group input-group-lg">
+                  <input
+                    id="login-password"
+                    className="form-control"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    placeholder="Nhập mật khẩu"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                  <PasswordToggle
+                    visible={showPassword}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  />
+                </div>
               </div>
 
               <div className="d-flex align-items-center justify-content-between mb-4">
@@ -96,8 +151,8 @@ export default function Login() {
                 <span className="small text-secondary">Quên mật khẩu?</span>
               </div>
 
-              <button type="submit" className="btn btn-lg w-100 text-white fw-semibold" style={{ backgroundColor: "#a50000" }}>
-                Đăng nhập
+              <button type="submit" className="btn btn-lg w-100 text-white fw-semibold" style={{ backgroundColor: "#a50000" }} disabled={loading}>
+                {loading ? "Đang đăng nhập..." : "Đăng nhập"}
               </button>
             </form>
 
@@ -105,9 +160,6 @@ export default function Login() {
               <Link to="/" className="small text-decoration-none" style={{ color: "#a50000" }}>← Quay lại trang chủ</Link>
             </div>
 
-            <p className="text-center text-secondary mt-4 mb-0" style={{ fontSize: 11 }}>
-              Đăng nhập sẽ khả dụng sau khi hệ thống xác thực được cấu hình.
-            </p>
           </div>
         </section>
       </div>

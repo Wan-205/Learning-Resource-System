@@ -1,149 +1,222 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-const navigation = [
-  { id: "overview", label: "Tổng quan", icon: "▦" },
-  { id: "materials", label: "Quản lý học liệu", icon: "▤" },
-  { id: "subjects", label: "Quản lý môn học", icon: "▧" },
-  { id: "users", label: "Người dùng", icon: "♙" },
-];
+const API_URL = "http://localhost:5000/api/materials";
+const FILES_URL = "http://localhost:5000";
+const categories = ["Giáo trình", "Bài giảng", "Bài tập", "Đề thi", "Tài liệu tham khảo"];
 
-const colors = { ink: "#202b3c", muted: "#8791a1", border: "#edf0f4", red: "#a50000" };
-const cardStyle = { border: `1px solid ${colors.border}`, borderRadius: 8, backgroundColor: "#fff", boxShadow: "0 2px 7px #18243805" };
+async function downloadMaterial(material) {
+  const headers = getAuthHeader();
+  if (!headers.Authorization) {
+    window.location.assign("/login");
+    return;
+  }
+  const response = await fetch(`${FILES_URL}${material.url}`, { headers });
+  if (response.status === 401) {
+    localStorage.removeItem("auth");
+    window.dispatchEvent(new Event("auth-change"));
+    window.location.assign("/login");
+    return;
+  }
+  if (!response.ok) throw new Error("Không thể tải tài liệu.");
+
+  const objectUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = material.originalName || `${material.title || "hoc-lieu"}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+function getAuthHeader() {
+  try {
+    const auth = JSON.parse(localStorage.getItem("auth") || "null");
+    return auth?.token ? { Authorization: `Bearer ${auth.token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 function Admin() {
-  const [activeSection, setActiveSection] = useState("overview");
-  const activeNavigation = navigation.find((item) => item.id === activeSection);
+  const [materials, setMaterials] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => {
+    fetch(API_URL)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Không thể tải danh sách học liệu.");
+        return response.json();
+      })
+      .then(setMaterials)
+      .catch((error) => setFeedback({ type: "danger", text: error.message }))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const uploadMaterial = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const file = form.elements.file.files[0];
+    if (!file || !file.name.toLowerCase().endsWith(".pdf")) {
+      setFeedback({ type: "danger", text: "Vui lòng chọn file PDF." });
+      return;
+    }
+
+    setUploading(true);
+    setFeedback(null);
+    try {
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: getAuthHeader(),
+        body: new FormData(form),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Tải tài liệu thất bại.");
+
+      setMaterials((current) => [result, ...current]);
+      form.reset();
+      setFeedback({ type: "success", text: "Tải tài liệu thành công." });
+    } catch (error) {
+      setFeedback({ type: "danger", text: error.message });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const deleteMaterial = async (material) => {
+    if (!window.confirm(`Xóa tài liệu "${material.title}"?`)) return;
+
+    setDeletingId(material.id);
+    setFeedback(null);
+    try {
+      const response = await fetch(`${API_URL}/${encodeURIComponent(material.id)}`, {
+        method: "DELETE",
+        headers: getAuthHeader(),
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.message || "Không thể xóa tài liệu.");
+      }
+
+      setMaterials((current) => current.filter((item) => item.id !== material.id));
+      setFeedback({ type: "success", text: "Đã xóa tài liệu." });
+    } catch (error) {
+      setFeedback({ type: "danger", text: error.message });
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
-    <div className="d-flex min-vh-100" style={{ backgroundColor: "#f7f8fb", color: colors.ink }}>
-      <aside className="d-none d-md-flex flex-column p-3 text-white" style={{ width: 252, flex: "0 0 252px", minHeight: "100vh", backgroundColor: "#171d2a" }}>
-        <Link to="/" className="d-flex align-items-center gap-2 px-2 pb-4 text-decoration-none text-white">
-          <img src="/Logo_PTIT_University.png" alt="" style={{ width: 42, height: 42, objectFit: "contain", backgroundColor: "#fff", borderRadius: "50%", padding: 3 }} />
-          <span className="d-flex flex-column gap-1">
-            <strong style={{ fontSize: 13, letterSpacing: ".45px" }}>HỌC LIỆU PTIT</strong>
-            <small style={{ color: "#9da6b6", fontSize: 9, letterSpacing: 1.2 }}>TRANG QUẢN TRỊ</small>
-          </span>
-        </Link>
-        <div className="px-2 pt-2 pb-3 text-uppercase" style={{ color: "#777f91", fontSize: 10, fontWeight: 700, letterSpacing: 1.15 }}>Menu chính</div>
-        <AdminNavigation activeSection={activeSection} setActiveSection={setActiveSection} />
-        <Link to="/" className="d-block mt-auto pt-3 border-top text-decoration-none" style={{ borderColor: "#303746 !important", color: "#aeb6c4", fontSize: 12 }}>← Về trang học liệu</Link>
-      </aside>
-
-      <main className="flex-grow-1" style={{ minWidth: 0 }}>
-        <header className="d-flex align-items-center justify-content-between gap-3 px-3 px-lg-4 py-3 border-bottom bg-white" style={{ minHeight: 82, borderColor: "#ebedf1 !important" }}>
+    <main className="min-vh-100 py-4 py-lg-5" style={{ backgroundColor: "#f7f8fb" }}>
+      <div className="container" style={{ maxWidth: 1120 }}>
+        <header className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
           <div>
-            <div className="mb-1" style={{ color: "#929aaa", fontSize: 11 }}>Học liệu PTIT <span className="px-1">/</span> Quản trị</div>
-            <h1 className="m-0 fw-bold" style={{ color: colors.ink, fontSize: 20 }}>{activeNavigation?.label || "Tổng quan"}</h1>
+            <p className="text-danger text-uppercase fw-semibold mb-1" style={{ fontSize: 12, letterSpacing: 1 }}>Trang quản trị</p>
+            <h1 className="h3 fw-bold mb-1">Quản lý học liệu</h1>
+            <p className="text-secondary mb-0">Tải lên, xem và xóa tài liệu PDF.</p>
           </div>
-          <Link to="/" className="text-decoration-none fw-semibold" style={{ color: colors.red, fontSize: 12, whiteSpace: "nowrap" }}>Trang chủ ↗</Link>
+          <Link to="/" className="btn btn-outline-danger">← Về trang chủ</Link>
         </header>
 
-        <div className="d-md-none p-2 bg-white border-bottom">
-          <AdminNavigation activeSection={activeSection} setActiveSection={setActiveSection} horizontal />
-        </div>
+        {feedback && <div className={`alert alert-${feedback.type}`} role="alert">{feedback.text}</div>}
 
-        <div className="mx-auto p-3 p-lg-4" style={{ maxWidth: 1500 }}>
-          {activeSection === "overview" && <Overview />}
-          {activeSection === "materials" && (
-            <section>
-              <SectionHeading title="Danh sách học liệu" description="Dữ liệu học liệu sẽ được tải từ máy chủ khi API được kết nối." />
-              <div style={cardStyle}>
-                <EmptyState message="Chưa có dữ liệu học liệu." />
+        <section className="card border-0 shadow-sm mb-4">
+          <div className="card-body p-3 p-md-4">
+            <h2 className="h5 fw-bold mb-3">Thêm học liệu</h2>
+            <form className="row g-3 align-items-end" onSubmit={uploadMaterial}>
+              <div className="col-md-6">
+                <label className="form-label" htmlFor="material-title">Tên tài liệu</label>
+                <input id="material-title" className="form-control" name="title" placeholder="Ví dụ: Giáo trình Toán cao cấp" required />
               </div>
-            </section>
-          )}
-          {activeSection === "subjects" && (
-            <section>
-              <SectionHeading title="Danh mục môn học" description="Danh sách môn học sẽ được tải từ máy chủ khi API được kết nối." />
-              <div style={cardStyle}><EmptyState message="Chưa có dữ liệu môn học." /></div>
-            </section>
-          )}
-          {activeSection === "users" && (
-            <section>
-              <SectionHeading title="Tài khoản người dùng" description="Danh sách người dùng sẽ được tải từ máy chủ khi API được kết nối." />
-              <div style={cardStyle}><EmptyState message="Chưa có dữ liệu người dùng." /></div>
-            </section>
-          )}
-        </div>
-      </main>
-    </div>
-  );
-}
-
-function AdminNavigation({ activeSection, setActiveSection, horizontal = false }) {
-  return (
-    <nav className={horizontal ? "d-flex gap-1 overflow-auto" : "d-grid gap-1"} aria-label="Điều hướng quản trị">
-      {navigation.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          className={`btn d-flex align-items-center gap-2 text-start ${horizontal ? "flex-shrink-0" : ""}`}
-          style={{
-            minHeight: 42,
-            padding: "0 11px",
-            color: activeSection === item.id ? "#fff" : horizontal ? "#596477" : "#b7bfcc",
-            backgroundColor: activeSection === item.id ? colors.red : horizontal ? "#f7f8fb" : "transparent",
-            border: 0,
-            borderRadius: 7,
-            fontSize: 12,
-            whiteSpace: "nowrap",
-          }}
-          onClick={() => setActiveSection(item.id)}
-        >
-          <span aria-hidden="true" style={{ width: 20, textAlign: "center", fontSize: 16 }}>{item.icon}</span>
-          <span>{item.label}</span>
-        </button>
-      ))}
-    </nav>
-  );
-}
-
-function SectionHeading({ title, description }) {
-  return (
-    <div className="mb-3">
-      <h2 className="mb-1 fw-bold" style={{ color: colors.ink, fontSize: 19 }}>{title}</h2>
-      <p className="mb-0" style={{ color: colors.muted, fontSize: 12 }}>{description}</p>
-    </div>
-  );
-}
-
-function Overview() {
-  const sections = [
-    { title: "Học liệu", description: "Chưa có dữ liệu học liệu." },
-    { title: "Môn học", description: "Chưa có dữ liệu môn học." },
-    { title: "Người dùng", description: "Chưa có dữ liệu người dùng." },
-  ];
-
-  return (
-    <>
-      <section className="mb-4">
-        <div className="text-uppercase fw-bold mb-2" style={{ color: "#b15d5d", fontSize: 10, letterSpacing: 1.3 }}>Trung tâm điều hành</div>
-        <h2 className="mb-2 fw-bold" style={{ color: colors.ink, fontSize: 22 }}>Quản trị hệ thống</h2>
-        <p className="mb-0" style={{ color: colors.muted, fontSize: 12 }}>Nội dung sẽ hiển thị sau khi kết nối nguồn dữ liệu.</p>
-      </section>
-      <section className="row g-3">
-        {sections.map((section) => (
-          <div className="col-md-4" key={section.title}>
-            <article className="h-100 p-4" style={cardStyle}>
-              <h3 className="mb-2 fw-bold" style={{ color: "#283447", fontSize: 14 }}>{section.title}</h3>
-              <p className="mb-0" style={{ color: colors.muted, fontSize: 11 }}>{section.description}</p>
-            </article>
+              <div className="col-md-6">
+                <label className="form-label" htmlFor="material-subject">Môn học</label>
+                <input id="material-subject" className="form-control" name="subject" placeholder="Ví dụ: Toán cao cấp" required />
+              </div>
+              <div className="col-md-4">
+                <label className="form-label" htmlFor="material-subject-code">Mã môn (không bắt buộc)</label>
+                <input id="material-subject-code" className="form-control" name="subjectCode" placeholder="Ví dụ: INT1234" />
+              </div>
+              <div className="col-md-5">
+                <label className="form-label" htmlFor="material-category">Danh mục</label>
+                <select id="material-category" className="form-select" name="category" defaultValue={categories[0]}>
+                  {categories.map((category) => <option key={category}>{category}</option>)}
+                </select>
+              </div>
+              <div className="col-md-7">
+                <label className="form-label" htmlFor="material-file">File PDF (tối đa 20 MB)</label>
+                <input id="material-file" className="form-control" type="file" name="file" accept=".pdf,application/pdf" required />
+              </div>
+              <div className="col-12">
+                <button className="btn btn-danger" type="submit" disabled={uploading}>
+                  {uploading ? "Đang tải lên..." : "Tải tài liệu lên"}
+                </button>
+              </div>
+            </form>
           </div>
-        ))}
-      </section>
-      <div className="mt-3 p-3 rounded" style={{ color: "#6d7180", backgroundColor: "#fff8e9", fontSize: 11 }}>
-        Chưa có API backend trong dự án. Trang quản trị hiện không lưu hay chỉnh sửa dữ liệu cục bộ.
-      </div>
-    </>
-  );
-}
+        </section>
 
-function EmptyState({ message }) {
-  return (
-    <div className="text-center p-5">
-      <div className="display-6 mb-2" aria-hidden="true">▤</div>
-      <p className="mb-0" style={{ color: colors.muted, fontSize: 12 }}>{message}</p>
-    </div>
+        <section className="card border-0 shadow-sm">
+          <div className="card-body p-3 p-md-4">
+            <div className="d-flex align-items-center justify-content-between mb-3">
+              <h2 className="h5 fw-bold mb-0">Danh sách tài liệu</h2>
+              <span className="badge text-bg-light">{materials.length} tài liệu</span>
+            </div>
+            {loading ? (
+              <p className="text-secondary text-center py-4 mb-0">Đang tải dữ liệu...</p>
+            ) : materials.length === 0 ? (
+              <p className="text-secondary text-center py-4 mb-0">Chưa có tài liệu nào.</p>
+            ) : (
+              <div className="table-responsive">
+                <table className="table align-middle mb-0">
+                  <thead>
+                    <tr>
+                      <th scope="col">Tên tài liệu</th>
+                      <th scope="col">Môn học</th>
+                      <th scope="col">Danh mục</th>
+                      <th scope="col" className="text-end">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {materials.map((material) => (
+                      <tr key={material.id}>
+                        <td>
+                          <strong>{material.title}</strong>
+                          <div className="small text-secondary">{material.originalName}</div>
+                        </td>
+                        <td>{material.subject}</td>
+                        <td>{material.category}</td>
+                        <td className="text-end text-nowrap">
+                          <button
+                            className="btn btn-sm btn-outline-secondary me-2"
+                            type="button"
+                            onClick={() => downloadMaterial(material).catch((requestError) => window.alert(requestError.message))}
+                          >
+                            Tải PDF
+                          </button>
+                          <button
+                            className="btn btn-sm btn-outline-danger"
+                            type="button"
+                            disabled={deletingId === material.id}
+                            onClick={() => deleteMaterial(material)}
+                          >
+                            {deletingId === material.id ? "Đang xóa..." : "Xóa"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }
 

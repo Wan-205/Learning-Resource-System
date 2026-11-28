@@ -6,6 +6,9 @@
   "scripts": {
     "start": "vite",
     "dev": "vite",
+    "dev:all": "concurrently --names \"FRONTEND,BACKEND\" --prefix-colors \"cyan,green\" \"npm run dev\" \"npm run dev --prefix backend\"",
+    "frontend": "npm run dev",
+    "backend": "npm run dev --prefix backend",
     "build": "vite build",
     "preview": "vite preview"
   },
@@ -29,6 +32,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^5.0.4",
+    "concurrently": "^10.0.7",
     "vite": "^7.1.7"
   }
 }

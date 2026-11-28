@@ -1,15 +1,71 @@
-import React from "react";
-import { Link, Routes, Route, useLocation } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, Routes, Route, useLocation, useNavigate, Navigate } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import Subjects from "./pages/Subjects";
 import Materials from "./pages/Materials";
-import MaterialDetail from "./pages/MaterialDetail";
 import About from "./pages/About";
-import Admin from "./pages/Admin";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import Dashboard from "./pages/Dashboard";
+
+async function downloadMaterial(material) {
+  let token = "";
+  try {
+    token = JSON.parse(localStorage.getItem("auth") || "null")?.token || "";
+  } catch {
+    token = "";
+  }
+  if (!token) {
+    window.location.assign("/login");
+    return;
+  }
+
+  const response = await fetch(`http://localhost:5000${material.url}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 401) {
+    localStorage.removeItem("auth");
+    window.dispatchEvent(new Event("auth-change"));
+    window.location.assign("/login");
+    return;
+  }
+  if (!response.ok) throw new Error("Không thể tải tài liệu.");
+
+  const objectUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = material.originalName || `${material.title || "hoc-lieu"}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
 
 function Home() {
+  const [materials, setMaterials] = useState([]);
+  const [materialsLoading, setMaterialsLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState("");
+  const navigate = useNavigate();
+
+  function handleSearch(event) {
+    event.preventDefault();
+    const query = searchTerm.trim();
+    navigate(query ? `/materials?q=${encodeURIComponent(query)}` : "/materials");
+  }
+
+  useEffect(() => {
+    fetch("http://localhost:5000/api/materials")
+      .then((response) => {
+        if (!response.ok) throw new Error("Không thể tải danh sách học liệu.");
+        return response.json();
+      })
+      .then(setMaterials)
+      .catch(() => setMaterials([]))
+      .finally(() => setMaterialsLoading(false));
+  }, []);
+
+  const featuredMaterials = materials.slice(0, 3);
+
   return (
     <div>
       {/* HERO */}
@@ -120,12 +176,22 @@ function Home() {
                 Bưu chính Viễn thông.
               </p>
 
-              <Link
-                to="/materials"
-                className="btn btn-warning btn-lg px-4 fw-semibold"
-              >
-                Khám phá học liệu
-              </Link>
+              <form className="d-flex gap-2 flex-wrap" role="search" onSubmit={handleSearch}>
+                <label className="visually-hidden" htmlFor="home-material-search">
+                  Tìm theo tên tài liệu, mã môn hoặc môn học
+                </label>
+                <input
+                  id="home-material-search"
+                  className="form-control form-control-lg flex-grow-1"
+                  type="search"
+                  placeholder="Tên tài liệu, mã môn hoặc môn học"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                />
+                <button type="submit" className="btn btn-warning btn-lg px-4 fw-semibold">
+                  Tìm kiếm
+                </button>
+              </form>
             </div>
           </div>
         </div>
@@ -153,7 +219,7 @@ function Home() {
           </div>
 
           <div className="row g-4">
-            <div className="col-md-4">
+            <div className="col-md-6">
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-body p-4">
                   <div
@@ -187,41 +253,7 @@ function Home() {
               </div>
             </div>
 
-            <div className="col-md-4">
-              <div className="card border-0 shadow-sm h-100">
-                <div className="card-body p-4">
-                  <div
-                    className="rounded-3 d-flex align-items-center justify-content-center mb-4"
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      backgroundColor: "#fff0f0",
-                      fontSize: "28px",
-                    }}
-                  >
-                    📂
-                  </div>
-
-                  <h4 className="fw-bold">
-                    Học liệu
-                  </h4>
-
-                  <p className="text-secondary">
-                    Tìm kiếm giáo trình, bài giảng, đề thi,
-                    bài tập và nhiều tài liệu khác.
-                  </p>
-
-                  <Link
-                    to="/materials"
-                    className="text-danger fw-semibold text-decoration-none"
-                  >
-                    Xem học liệu →
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            <div className="col-md-4">
+            <div className="col-md-6">
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-body p-4">
                   <div
@@ -249,7 +281,7 @@ function Home() {
                     to="/materials"
                     className="text-danger fw-semibold text-decoration-none"
                   >
-                    Tìm tài liệu →
+                    Mở tìm kiếm →
                   </Link>
                 </div>
               </div>
@@ -279,13 +311,40 @@ function Home() {
             </div>
           </div>
 
-          <div className="card border-0 shadow-sm">
-            <div className="card-body text-center py-5">
-              <h3 className="h5 fw-bold">Chưa có dữ liệu học liệu</h3>
-              <p className="text-secondary mb-3">Học liệu nổi bật sẽ hiển thị sau khi kết nối nguồn dữ liệu.</p>
-              <Link to="/materials" className="btn btn-outline-danger btn-sm">Mở kho học liệu</Link>
+          {materialsLoading ? (
+            <div className="card border-0 shadow-sm">
+              <div className="card-body text-center py-5 text-secondary">Đang tải học liệu...</div>
             </div>
-          </div>
+          ) : featuredMaterials.length === 0 ? (
+            <div className="card border-0 shadow-sm">
+              <div className="card-body text-center py-5">
+                <h3 className="h5 fw-bold">Chưa có dữ liệu học liệu</h3>
+                <p className="text-secondary mb-3">Tải tài liệu ở trang quản trị để hiển thị tại đây.</p>
+                <Link to="/dashboard" className="btn btn-outline-danger btn-sm">Quản lý học liệu</Link>
+              </div>
+            </div>
+          ) : (
+            <div className="row g-3">
+              {featuredMaterials.map((material) => (
+                <div className="col-md-6 col-lg-4" key={material.id}>
+                  <article className="card border-0 shadow-sm h-100">
+                    <div className="card-body d-flex flex-column">
+                      <span className="badge text-bg-danger align-self-start mb-3">{material.category}</span>
+                      <h3 className="h5 fw-bold">{material.title}</h3>
+                      <p className="text-secondary mb-4">{material.subject}</p>
+                      <button
+                        type="button"
+                        className="btn btn-outline-danger mt-auto"
+                        onClick={() => downloadMaterial(material).catch((error) => window.alert(error.message))}
+                      >
+                        Tải tài liệu
+                      </button>
+                    </div>
+                  </article>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -415,7 +474,8 @@ export default function App() {
 
       <main>
         <Routes>
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/dashboard" element={<Dashboard />} />
 
           <Route path="/" element={<Home />} />
 
@@ -427,11 +487,6 @@ export default function App() {
           <Route
             path="/materials"
             element={<Materials />}
-          />
-
-          <Route
-            path="/materials/:id"
-            element={<MaterialDetail />}
           />
 
           <Route
